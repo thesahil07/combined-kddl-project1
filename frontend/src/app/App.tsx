@@ -3,8 +3,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { activeTenantBrand } from "./tenantBrand";
 import "./signIn.css";
 import { CurrentUser, Workspace } from "./workspace";
-
-const apiUrl = "http://127.0.0.1:8000/api/v1";
+import { apiUrl } from "./apiConfig";
 
 export function App() {
   const [isOpen, setIsOpen] = useState(false);

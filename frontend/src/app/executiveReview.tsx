@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect, Fragment } from "react";
 import "./executiveReview.css";
 import type { CurrentUser } from "./workspace";
+import { apiUrl } from "./apiConfig";
 import rawData from "./data/kddlDbData.json";
 import executiveData from "./data/kddlExecutiveData.json";
 
@@ -233,7 +234,7 @@ export function ExecutiveReviewWorkspace({
     if (plant === "DIAL2") params.append("division_id", "2");
     if (selectedFunction !== "All Functions") params.append("function_name", selectedFunction);
     const queryString = params.toString() ? `?${params.toString()}` : "";
-    fetch(`http://127.0.0.1:8000/api/v1/executive-review/dashboard${queryString}`, {
+    fetch(`${apiUrl}/executive-review/dashboard${queryString}`, {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then((res) => (res.ok ? res.json() : null))
