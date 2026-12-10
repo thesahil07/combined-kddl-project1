@@ -64,3 +64,4 @@ def submitted_assessment(
     if scope.tenant_id is None:
         return None
     return use_case.get_submitted_assessment(scope.tenant_id, employee_id, cycle_id)
+

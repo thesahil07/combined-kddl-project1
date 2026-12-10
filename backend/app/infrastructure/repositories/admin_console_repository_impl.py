@@ -96,7 +96,7 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
               AND d.code <> 'TARATEC-LDR'
               AND (:division_id IS NULL OR e.division_id=:division_id)
               AND (:employee_name IS NULL OR LOWER(e.full_name) LIKE CONCAT('%', LOWER(:employee_name), '%'))
-            ORDER BY d.name, manager.full_name, e.full_name
+            ORDER BY d.name, e.full_name
             LIMIT :limit OFFSET :offset
         """), {"tenant_id": tenant_id, "division_id": division_id,
                 "employee_name": employee_name, "cycle_id": selected_cycle,
@@ -106,6 +106,36 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
         # currently rendered in the employee table.
         summary = self._session.execute(text("""
             SELECT
+                COALESCE(SUM(CASE WHEN (
+                    behaviour.form_id IS NULL OR behaviour.behaviour_self_submitted_at IS NULL
+                    OR (
+                        (functional.form_id IS NOT NULL AND functional.functional_self_submitted_at IS NULL)
+                        OR (functional.form_id IS NULL AND EXISTS (
+                            SELECT 1 FROM functional_skills fs
+                            JOIN desired_level_matrix dlm ON dlm.tenant_id=fs.tenant_id
+                                AND dlm.division_id=e.division_id AND dlm.item_type='SKILL'
+                                AND dlm.item_id=fs.skill_id AND dlm.department_id <=> e.department_id
+                                AND dlm.grade_band_id=e.grade_band_id
+                            WHERE fs.tenant_id=e.tenant_id AND fs.division_id=e.division_id
+                                AND fs.function_id=e.function_id AND fs.department_id <=> e.department_id
+                        ))
+                    )
+                ) THEN 1 ELSE 0 END), 0) AS self_pending_employees,
+                COALESCE(SUM(CASE WHEN (
+                    behaviour.form_id IS NULL OR behaviour.behaviour_manager_submitted_at IS NULL
+                    OR (
+                        (functional.form_id IS NOT NULL AND functional.functional_manager_submitted_at IS NULL)
+                        OR (functional.form_id IS NULL AND EXISTS (
+                            SELECT 1 FROM functional_skills fs
+                            JOIN desired_level_matrix dlm ON dlm.tenant_id=fs.tenant_id
+                                AND dlm.division_id=e.division_id AND dlm.item_type='SKILL'
+                                AND dlm.item_id=fs.skill_id AND dlm.department_id <=> e.department_id
+                                AND dlm.grade_band_id=e.grade_band_id
+                            WHERE fs.tenant_id=e.tenant_id AND fs.division_id=e.division_id
+                                AND fs.function_id=e.function_id AND fs.department_id <=> e.department_id
+                        ))
+                    )
+                ) THEN 1 ELSE 0 END), 0) AS manager_pending_employees,
                 COALESCE(SUM(CASE WHEN behaviour.form_id IS NULL
                     OR behaviour.behaviour_self_submitted_at IS NULL THEN 1 ELSE 0 END), 0) AS behaviour_self_pending,
                 COALESCE(SUM(CASE WHEN behaviour.form_id IS NULL
@@ -154,6 +184,7 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
               AND (:employee_name IS NULL OR LOWER(e.full_name) LIKE CONCAT('%', LOWER(:employee_name), '%'))
         """), {"tenant_id": tenant_id, "division_id": division_id,
                 "employee_name": employee_name, "cycle_id": selected_cycle}).mappings().one() if selected_cycle else {
+                    "self_pending_employees": 0, "manager_pending_employees": 0,
                     "behaviour_self_pending": 0, "behaviour_manager_pending": 0,
                     "functional_self_pending": 0, "functional_manager_pending": 0,
                     "behaviour_gaps": 0, "functional_gaps": 0,
@@ -168,6 +199,8 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
             "employees": results,
             "summary": {
                 "employees": int(count),
+                "self_pending_employees": int(summary.get("self_pending_employees", 0)),
+                "manager_pending_employees": int(summary.get("manager_pending_employees", 0)),
                 "behaviour_self_pending": int(summary["behaviour_self_pending"]),
                 "behaviour_manager_pending": int(summary["behaviour_manager_pending"]),
                 "functional_self_pending": int(summary["functional_self_pending"]),
