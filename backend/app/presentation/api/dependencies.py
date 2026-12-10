@@ -1,6 +1,6 @@
 """The sole presentation-layer wiring point for infrastructure services."""
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 
 from dataclasses import dataclass
 from fastapi import Depends, Header, HTTPException, status
@@ -218,7 +218,7 @@ def get_current_user(
     return user
 
 
-def require_role(*allowed_roles: Role):
+def require_role(*allowed_roles: Role) -> Callable[..., User]:
     """Compose with routes as ``Depends(require_role(Role.HR_SPOC))``."""
     if not allowed_roles:
         raise ValueError("at least one allowed role is required")

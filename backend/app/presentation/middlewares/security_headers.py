@@ -1,7 +1,7 @@
 """Baseline browser-security response headers."""
 
 from fastapi import Request
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
 
@@ -13,8 +13,8 @@ DOCUMENT_CONTENT_SECURITY_POLICY = "frame-ancestors 'none'"
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next: object) -> Response:
-        response = await call_next(request)  # type: ignore[operator]
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        response = await call_next(request)
 
         is_api_response = request.url.path.startswith("/api/")
         response.headers["X-Frame-Options"] = "DENY"

@@ -1,8 +1,12 @@
+"""Tenant-scoped SQL read model for the assessment administration console."""
+
 import io
 import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.worksheet import Worksheet
 from sqlalchemy import text
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
 
 from app.domain.interfaces.admin_console_repository import AdminConsoleRepository
@@ -254,17 +258,18 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
                 division_display = str(div_row).replace(" - Demo", "")
 
         cycles = self._session.execute(text("""
-            SELECT cycle_id, name FROM assessment_cycles
-            WHERE tenant_id=:tenant_id AND status IN ('NOT_STARTED', 'IN_PROGRESS')
+            SELECT cycle_id, name, status FROM assessment_cycles
+            WHERE tenant_id=:tenant_id
             ORDER BY period_start DESC
         """), {"tenant_id": tenant_id}).mappings().all()
 
-        selected_cycle_id = cycle_id or (cycles[0]["cycle_id"] if cycles else None)
+        active_cycles = [c for c in cycles if c["status"] in ("NOT_STARTED", "IN_PROGRESS")]
+        selected_cycle_id = cycle_id or (active_cycles[0]["cycle_id"] if active_cycles else (cycles[0]["cycle_id"] if cycles else None))
         cycle_name = "All_Cycles"
         if selected_cycle_id is not None:
-            for c in cycles:
-                if c["cycle_id"] == selected_cycle_id:
-                    cycle_name = str(c["name"]).replace(" - ", "_").replace(" ", "_")
+            for cycle_row in cycles:
+                if cycle_row["cycle_id"] == selected_cycle_id:
+                    cycle_name = str(cycle_row["name"]).replace(" - ", "_").replace(" ", "_")
                     break
 
         emp_part = f"_{str(employee_name).strip().replace(' ', '_')}" if employee_name else ""
@@ -394,8 +399,8 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
             "employee_name_like": f"%{employee_name.lower()}%" if employee_name else "%",
         }).mappings().all() if selected_cycle_id else []
 
-        emp_behaviours = {}
-        emp_skills = {}
+        emp_behaviours: dict[int, dict[int, RowMapping]] = {}
+        emp_skills: dict[int, list[RowMapping]] = {}
         for r in line_rows:
             emp_id = r["employee_id"]
             if r["item_type"] == "BEHAVIOUR":
@@ -407,17 +412,34 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
                     emp_skills[emp_id] = []
                 emp_skills[emp_id].append(r)
 
+        sb_rows = self._session.execute(
+            text("""
+                SELECT behaviour_id, name
+                FROM success_behaviours
+                WHERE tenant_id = :tenant_id
+                ORDER BY code, behaviour_id
+            """),
+            {"tenant_id": tenant_id},
+        ).mappings().all()
         behaviours_meta = [
+            (r["behaviour_id"], f"Behaviour {idx}: {r['name']}")
+            for idx, r in enumerate(sb_rows, 1)
+        ] or [
             (6, "Behaviour 1: Ownership & Execution Discipline"),
             (7, "Behaviour 2: Problem Solving & Critical Thinking"),
             (8, "Behaviour 3: Collaboration & Influencing"),
             (9, "Behaviour 4: Detail Orientation & Quality Focus"),
             (10, "Behaviour 5: Learning Agility & Coaching Mindset"),
         ]
+        sb_total_cols = 9 + len(behaviours_meta) * 4
 
         wb = openpyxl.Workbook()
-        ws_sb = wb.active
-        ws_sb.title = "Success Behaviours"
+        active_sheet = wb.active
+        if not isinstance(active_sheet, Worksheet):
+            ws_sb = wb.create_sheet("Success Behaviours")
+        else:
+            ws_sb = active_sheet
+            ws_sb.title = "Success Behaviours"
         ws_fs = wb.create_sheet("Functional Skills")
         ws_status = wb.create_sheet("Assessment Status Summary")
 
@@ -460,32 +482,32 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
         ws_sb.views.sheetView[0].showGridLines = True
         ws_sb.freeze_panes = "J5"
 
-        ws_sb.merge_cells(start_row=1, start_column=1, end_row=1, end_column=29)
+        ws_sb.merge_cells(start_row=1, start_column=1, end_row=1, end_column=sb_total_cols)
         title_cell = ws_sb.cell(row=1, column=1, value=f"ASK Gap Assessment - {division_display} - Success Behaviours")
         title_cell.font = banner_font
         title_cell.fill = navy_banner_fill
         title_cell.alignment = Alignment(horizontal="center", vertical="center")
         ws_sb.row_dimensions[1].height = 32
-        for c in range(2, 30):
-            ws_sb.cell(row=1, column=c).fill = navy_banner_fill
+        for col_num in range(2, sb_total_cols + 1):
+            ws_sb.cell(row=1, column=col_num).fill = navy_banner_fill
 
-        ws_sb.merge_cells(start_row=2, start_column=1, end_row=2, end_column=29)
+        ws_sb.merge_cells(start_row=2, start_column=1, end_row=2, end_column=sb_total_cols)
         sub_cell = ws_sb.cell(row=2, column=1, value="All five Success Behaviours are universal across roles. Gap = Manager Assessment Level minus Desired Level.")
         sub_cell.font = subtitle_font
         sub_cell.fill = subtitle_fill
         sub_cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
         ws_sb.row_dimensions[2].height = 22
-        for c in range(2, 30):
-            ws_sb.cell(row=2, column=c).fill = subtitle_fill
+        for col_num in range(2, sb_total_cols + 1):
+            ws_sb.cell(row=2, column=col_num).fill = subtitle_fill
 
         ws_sb.merge_cells(start_row=3, start_column=1, end_row=3, end_column=9)
         emp_info_cell = ws_sb.cell(row=3, column=1, value="Employee Information")
         emp_info_cell.font = super_header_font
         emp_info_cell.fill = navy_super_fill
         emp_info_cell.alignment = Alignment(horizontal="center", vertical="center")
-        for c in range(1, 10):
-            ws_sb.cell(row=3, column=c).fill = navy_super_fill
-            ws_sb.cell(row=3, column=c).border = thin_border
+        for col_num in range(1, 10):
+            ws_sb.cell(row=3, column=col_num).fill = navy_super_fill
+            ws_sb.cell(row=3, column=col_num).border = thin_border
 
         for b_idx, (b_id, b_name) in enumerate(behaviours_meta):
             start_c = 10 + b_idx * 4
@@ -495,27 +517,23 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
             b_cell.font = super_header_font
             b_cell.fill = blue_super_fill
             b_cell.alignment = Alignment(horizontal="center", vertical="center")
-            for c in range(start_c, end_c + 1):
-                ws_sb.cell(row=3, column=c).fill = blue_super_fill
-                ws_sb.cell(row=3, column=c).border = thin_border
+            for col_num in range(start_c, end_c + 1):
+                ws_sb.cell(row=3, column=col_num).fill = blue_super_fill
+                ws_sb.cell(row=3, column=col_num).border = thin_border
 
         ws_sb.row_dimensions[3].height = 26
 
         sb_headers = [
             "#", "Emp Code", "Name", "Manager Name", "Function", "Department", "Role", "Grade", "Designation",
-            "Desired Level", "Self Assessment", "Mgr Assessment", "Gap",
-            "Desired Level", "Self Assessment", "Mgr Assessment", "Gap",
-            "Desired Level", "Self Assessment", "Mgr Assessment", "Gap",
-            "Desired Level", "Self Assessment", "Mgr Assessment", "Gap",
-            "Desired Level", "Self Assessment", "Mgr Assessment", "Gap",
+            *(["Desired Level", "Self Assessment", "Mgr Assessment", "Gap"] * len(behaviours_meta)),
         ]
 
         for col_idx, h_text in enumerate(sb_headers, 1):
-            c = ws_sb.cell(row=4, column=col_idx, value=h_text)
-            c.font = col_header_font
-            c.fill = col_header_fill
-            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-            c.border = thin_border
+            header_cell = ws_sb.cell(row=4, column=col_idx, value=h_text)
+            header_cell.font = col_header_font
+            header_cell.fill = col_header_fill
+            header_cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            header_cell.border = thin_border
 
         ws_sb.row_dimensions[4].height = 28
 
@@ -585,8 +603,8 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
         fs_title.fill = teal_banner_fill
         fs_title.alignment = Alignment(horizontal="center", vertical="center")
         ws_fs.row_dimensions[1].height = 32
-        for c in range(2, 45):
-            ws_fs.cell(row=1, column=c).fill = teal_banner_fill
+        for col_num in range(2, 45):
+            ws_fs.cell(row=1, column=col_num).fill = teal_banner_fill
 
         ws_fs.merge_cells(start_row=2, start_column=1, end_row=2, end_column=44)
         fs_sub = ws_fs.cell(row=2, column=1, value="Functional Skills are role-specific (up to 7 skills per employee). Gap = Manager Assessment Level minus Desired Level.")
@@ -594,17 +612,17 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
         fs_sub.fill = subtitle_fill
         fs_sub.alignment = Alignment(horizontal="left", vertical="center", indent=1)
         ws_fs.row_dimensions[2].height = 22
-        for c in range(2, 45):
-            ws_fs.cell(row=2, column=c).fill = subtitle_fill
+        for col_num in range(2, 45):
+            ws_fs.cell(row=2, column=col_num).fill = subtitle_fill
 
         ws_fs.merge_cells(start_row=3, start_column=1, end_row=3, end_column=9)
         fs_emp_info = ws_fs.cell(row=3, column=1, value="Employee Information")
         fs_emp_info.font = super_header_font
         fs_emp_info.fill = navy_super_fill
         fs_emp_info.alignment = Alignment(horizontal="center", vertical="center")
-        for c in range(1, 10):
-            ws_fs.cell(row=3, column=c).fill = navy_super_fill
-            ws_fs.cell(row=3, column=c).border = thin_border
+        for col_num in range(1, 10):
+            ws_fs.cell(row=3, column=col_num).fill = navy_super_fill
+            ws_fs.cell(row=3, column=col_num).border = thin_border
 
         for s_idx in range(7):
             start_c = 10 + s_idx * 5
@@ -614,9 +632,9 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
             s_cell.font = super_header_font
             s_cell.fill = teal_super_fill
             s_cell.alignment = Alignment(horizontal="center", vertical="center")
-            for c in range(start_c, end_c + 1):
-                ws_fs.cell(row=3, column=c).fill = teal_super_fill
-                ws_fs.cell(row=3, column=c).border = thin_border
+            for col_num in range(start_c, end_c + 1):
+                ws_fs.cell(row=3, column=col_num).fill = teal_super_fill
+                ws_fs.cell(row=3, column=col_num).border = thin_border
 
         ws_fs.row_dimensions[3].height = 26
 
@@ -625,11 +643,11 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
             fs_headers.extend(["Skill Name", "Desired Level", "Self Assessment", "Mgr Assessment", "Gap"])
 
         for col_idx, h_text in enumerate(fs_headers, 1):
-            c = ws_fs.cell(row=4, column=col_idx, value=h_text)
-            c.font = col_header_font
-            c.fill = teal_col_header_fill
-            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-            c.border = thin_border
+            fs_header_cell = ws_fs.cell(row=4, column=col_idx, value=h_text)
+            fs_header_cell.font = col_header_font
+            fs_header_cell.fill = teal_col_header_fill
+            fs_header_cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            fs_header_cell.border = thin_border
 
         ws_fs.row_dimensions[4].height = 28
 
@@ -706,11 +724,11 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
         ws_status.row_dimensions[1].height = 28
         ws_status.freeze_panes = "A2"
         for col_idx in range(1, len(status_headers) + 1):
-            c = ws_status.cell(row=1, column=col_idx)
-            c.fill = navy_super_fill
-            c.font = col_header_font
-            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-            c.border = thin_border
+            status_header_cell = ws_status.cell(row=1, column=col_idx)
+            status_header_cell.fill = navy_super_fill
+            status_header_cell.font = col_header_font
+            status_header_cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            status_header_cell.border = thin_border
 
         def format_status(val: str) -> str:
             return str(val).replace("_", " ").title()
@@ -793,4 +811,3 @@ class SqlAlchemyAdminConsoleRepository(AdminConsoleRepository):
         wb.save(buf)
         buf.seek(0)
         return buf.getvalue(), filename
-

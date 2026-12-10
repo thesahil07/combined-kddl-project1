@@ -9,6 +9,7 @@ from app.application.dtos.role_dtos import RoleDescriptionRequest
 from app.application.dtos.employee_assessment_dtos import EmployeeAssessmentRequest
 from app.application.use_cases.save_manager_assessment import SaveManagerAssessmentUseCase
 from app.application.use_cases.start_employee_assessment import StartEmployeeAssessmentUseCase
+from app.domain.entities.role_description import RoleDescription
 from app.domain.exceptions.application_errors import InvalidStateError
 from app.domain.interfaces.role_description_repository import RoleDescriptionRepository
 from app.presentation.api.dependencies import (
@@ -138,7 +139,7 @@ def save_team_role_definition(
     manager: SkipManagerScope = Depends(require_skip_manager_scope),
     dashboard: GetSkipManagerDashboardUseCase = Depends(get_skip_manager_dashboard_use_case),
     use_case: SaveRoleDescriptionUseCase = Depends(get_save_role_description_use_case),
-):
+) -> RoleDescription:
     dashboard.ensure_can_author_role(manager.tenant_id, manager.manager_employee_id, role_id)
     return use_case.execute(role_id, manager.tenant_id, payload.model_dump())
 
@@ -175,6 +176,6 @@ def submit_team_role_definition(
     manager: SkipManagerScope = Depends(require_skip_manager_scope),
     dashboard: GetSkipManagerDashboardUseCase = Depends(get_skip_manager_dashboard_use_case),
     use_case: SubmitRoleDescriptionUseCase = Depends(get_submit_role_description_use_case),
-):
+) -> RoleDescription:
     dashboard.ensure_can_author_role(manager.tenant_id, manager.manager_employee_id, role_id)
     return use_case.execute(role_id, manager.tenant_id, payload.model_dump())

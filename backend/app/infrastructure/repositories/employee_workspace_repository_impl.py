@@ -1,9 +1,12 @@
 """SQL read/write model for an employee's own workspace."""
 
+from collections.abc import Sequence
 from datetime import date
 import json
+from typing import Literal, overload
 
 from sqlalchemy import text
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
 
 from app.domain.exceptions.application_errors import InvalidStateError, ResourceNotFoundError, ValidationError
@@ -214,10 +217,18 @@ class SqlAlchemyEmployeeWorkspaceRepository(EmployeeWorkspaceRepository):
                 "success_behaviours": [], "functional_skills": [],
             })
             key = "success_behaviours" if row["item_type"] == "BEHAVIOUR" else "functional_skills"
-            cycle[key].append({key: row[key] for key in ("item_id", "item_name", "desired_level", "self_assessment_level", "manager_assessment_level", "gap")})
+            section = cycle[key]
+            if isinstance(section, list):
+                section.append({k: row[k] for k in ("item_id", "item_name", "desired_level", "self_assessment_level", "manager_assessment_level", "gap")})
         return list(cycles.values())
 
-    def _active_cycle(self, tenant_id: int, required: bool = True):
+    @overload
+    def _active_cycle(self, tenant_id: int, required: Literal[True] = True) -> RowMapping: ...
+
+    @overload
+    def _active_cycle(self, tenant_id: int, required: Literal[False]) -> RowMapping | None: ...
+
+    def _active_cycle(self, tenant_id: int, required: bool = True) -> RowMapping | None:
         cycle = self._session.execute(text("""
             SELECT cycle_id, name, period_start, period_end FROM assessment_cycles
             WHERE tenant_id = :tenant_id AND status = 'IN_PROGRESS'
@@ -237,7 +248,9 @@ class SqlAlchemyEmployeeWorkspaceRepository(EmployeeWorkspaceRepository):
             raise InvalidStateError("start the assessment before saving it")
         return int(form_id)
 
-    def _items_for_cycle(self, tenant_id: int, employee_id: int, cycle_id: int, item_type: str):
+    def _items_for_cycle(
+        self, tenant_id: int, employee_id: int, cycle_id: int, item_type: str
+    ) -> Sequence[RowMapping]:
         return self._session.execute(text("""
             SELECT af.status AS form_status, ali.item_id, ali.desired_level, ali.self_assessment_level,
                    CASE WHEN :item_type = 'BEHAVIOUR' THEN af.behaviour_self_submitted_at ELSE af.functional_self_submitted_at END AS section_submitted_at,

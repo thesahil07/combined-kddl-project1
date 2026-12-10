@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=84.1.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,29 +8,32 @@ version = "0.1.0"
 description = "KDDL Dials Talent Transformation Platform API"
 requires-python = ">=3.11"
 dependencies = [
-  "fastapi==0.115.12",
+  "fastapi==0.166.0",
   "uvicorn[standard]==0.34.0",
   "sqlalchemy==2.0.38",
   "pydantic>=2,<3",
   "alembic==1.14.1",
-  "PyJWT==2.10.1",
+  "PyJWT==2.15.1",
   "passlib[argon2]==1.7.4",
-  "python-dotenv==1.0.1",
+  "python-dotenv==1.2.4",
   "pymysql==1.1.1",
   "redis==5.2.1",
-  "python-multipart==0.0.20",
-  "cryptography==44.0.2",
+  "python-multipart==0.0.34",
+  "cryptography==51.0.1",
   "openpyxl==3.1.5",
 ]
 
 [project.optional-dependencies]
 dev = [
-  "pytest==8.3.4",
+  "pytest==9.2.0",
   "pytest-cov==6.0.0",
   "httpx==0.28.1",
   "mypy==1.14.1",
   "ruff==0.9.6",
-  "black==25.1.0",
+  "black==26.12.0",
+  "types-passlib==1.7.7.20260211",
+  "types-openpyxl==3.1.5.20261204",
+  "setuptools==84.2.1",
 ]
 
 [tool.setuptools.packages.find]

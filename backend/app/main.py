@@ -1,5 +1,6 @@
 """FastAPI application entry point."""
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -20,7 +21,7 @@ from app.domain.exceptions.application_errors import (
 from redis import Redis
 
 @asynccontextmanager
-async def lifespan(application: FastAPI):
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     initialize_database_engine()
     if settings.env == "local":
         application.state.rate_limiter = InMemoryRateLimiter()

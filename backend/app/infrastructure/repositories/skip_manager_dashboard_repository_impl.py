@@ -1,5 +1,7 @@
 """SQLAlchemy implementation of Skip Manager's tenant-scoped read model."""
 
+from typing import cast
+
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -175,20 +177,20 @@ class SqlAlchemySkipManagerDashboardRepository(SkipManagerDashboardRepository):
         }
 
     def is_team_role(self, tenant_id: int, manager_employee_id: int, role_id: int) -> bool:
-        return self._session.execute(text("""
+        return bool(self._session.execute(text("""
             SELECT EXISTS(
                 SELECT 1 FROM role_definition_assignments
                 WHERE tenant_id = :tenant_id AND manager_employee_id = :manager_employee_id
                     AND role_id = :role_id
             )
-        """), {"tenant_id": tenant_id, "manager_employee_id": manager_employee_id, "role_id": role_id}).scalar_one() == 1
+        """), {"tenant_id": tenant_id, "manager_employee_id": manager_employee_id, "role_id": role_id}).scalar_one() == 1)
 
     def is_team_member(self, tenant_id: int, manager_employee_id: int, employee_id: int) -> bool:
-        return self._session.execute(text("""
+        return bool(self._session.execute(text("""
             SELECT EXISTS(SELECT 1 FROM employees WHERE tenant_id=:tenant_id
                 AND manager_employee_id=:manager_employee_id AND employee_id=:employee_id AND status='ACTIVE')
         """), {"tenant_id": tenant_id, "manager_employee_id": manager_employee_id,
-                 "employee_id": employee_id}).scalar_one() == 1
+                 "employee_id": employee_id}).scalar_one() == 1)
 
     def get_team_member_role_definition(
         self, tenant_id: int, employee_id: int
@@ -239,17 +241,17 @@ class SqlAlchemySkipManagerDashboardRepository(SkipManagerDashboardRepository):
         if assessment is None:
             raise InvalidStateError("no active assessment is available for this employee")
         section = "success_behaviours" if item_type == "BEHAVIOUR" else "functional_skills"
-        current_items = assessment[section]
+        current_items = cast(list[dict[str, object]], assessment[section])
         submitted_key = "behaviour_is_submitted" if item_type == "BEHAVIOUR" else "functional_is_submitted"
         if assessment[submitted_key]:
             raise InvalidStateError("this assessment section has already been submitted and is read-only")
-        allowed_ids = {int(item["item_id"]) for item in current_items}
+        allowed_ids = {int(str(item["item_id"])) for item in current_items}
         submitted_ids = {item["item_id"] for item in items}
         if not allowed_ids or not submitted_ids.issubset(allowed_ids):
             raise ValidationError("assessment contains an invalid item")
         if submit and submitted_ids != allowed_ids:
             raise ValidationError("rate every assessment item before submitting")
-        form_id = int(current_items[0]["form_id"])
+        form_id = int(str(current_items[0]["form_id"]))
         self._session.execute(text("""
             UPDATE assessment_line_items ali JOIN assessment_forms af ON af.form_id=ali.form_id
             SET ali.manager_assessment_level=:level, ali.data_quality_flag='OK'
@@ -296,7 +298,9 @@ class SqlAlchemySkipManagerDashboardRepository(SkipManagerDashboardRepository):
                 "period_start": row["period_start"], "period_end": row["period_end"], "form_status": row["status"],
                 "success_behaviours": [], "functional_skills": []})
             key = "success_behaviours" if row["item_type"] == "BEHAVIOUR" else "functional_skills"
-            cycle[key].append({name: row[name] for name in ("item_id", "item_name", "desired_level", "self_assessment_level", "manager_assessment_level", "gap")})
+            section = cycle[key]
+            if isinstance(section, list):
+                section.append({name: row[name] for name in ("item_id", "item_name", "desired_level", "self_assessment_level", "manager_assessment_level", "gap")})
         return list(cycles.values())
 
     def get_submitted_assessment(
@@ -382,11 +386,8 @@ class SqlAlchemySkipManagerDashboardRepository(SkipManagerDashboardRepository):
             ORDER BY e.full_name
         """), {"tenant_id": tenant_id, "manager_employee_id": manager_employee_id}).mappings().all()
 
-        matrices: dict[str, dict[str, object]] = {
-            "success_behaviours": {"items": [], "rows": []},
-            "functional_skills": {"items": [], "rows": []},
-        }
         by_type: dict[str, dict[int, dict[str, object]]] = {"BEHAVIOUR": {}, "SKILL": {}}
+        row_values: dict[str, dict[int, dict[str, dict[str, object]]]] = {"BEHAVIOUR": {}, "SKILL": {}}
         item_names: dict[str, dict[int, str]] = {"BEHAVIOUR": {}, "SKILL": {}}
         # Forms are created only once someone opens an assessment.  Populate
         # the Gaps headers from configured master data as well, so a manager
@@ -476,16 +477,17 @@ class SqlAlchemySkipManagerDashboardRepository(SkipManagerDashboardRepository):
             item_id = int(record["item_id"])
             item_names[item_type][item_id] = str(record["item_name"])
             employee_id = int(record["employee_id"])
-            row = by_type[item_type].setdefault(employee_id, {
+            values = row_values[item_type].setdefault(employee_id, {})
+            by_type[item_type].setdefault(employee_id, {
                 "employee_id": employee_id,
                 "employee_code": record["employee_code"],
                 "full_name": record["full_name"],
                 "role_title": record["role_title"],
                 "grade_band_code": record["grade_band_code"],
                 "designation": record["designation"],
-                "values": {},
+                "values": values,
             })
-            row["values"][str(item_id)] = {
+            values[str(item_id)] = {
                 "desired_level": record["desired_level"],
                 "self_assessment_level": record["self_assessment_level"],
                 "manager_assessment_level": record["manager_assessment_level"],
@@ -494,6 +496,7 @@ class SqlAlchemySkipManagerDashboardRepository(SkipManagerDashboardRepository):
         for item_type in ("BEHAVIOUR", "SKILL"):
             for member in team_members:
                 employee_id = int(member["employee_id"])
+                values = row_values[item_type].setdefault(employee_id, {})
                 by_type[item_type].setdefault(employee_id, {
                     "employee_id": employee_id,
                     "employee_code": member["employee_code"],
@@ -501,30 +504,31 @@ class SqlAlchemySkipManagerDashboardRepository(SkipManagerDashboardRepository):
                     "role_title": member["role_title"],
                     "grade_band_code": member["grade_band_code"],
                     "designation": member["designation"],
-                    "values": {},
+                    "values": values,
                 })
         for assignment in configured_skill_assignments:
-            row = by_type["SKILL"][int(assignment["employee_id"])]
-            row["values"].setdefault(str(assignment["skill_id"]), {
+            row_values["SKILL"][int(assignment["employee_id"])].setdefault(str(assignment["skill_id"]), {
                 "desired_level": assignment["desired_level"],
                 "self_assessment_level": None,
                 "manager_assessment_level": None,
                 "gap": None,
             })
         for assignment in configured_behaviour_assignments:
-            row = by_type["BEHAVIOUR"][int(assignment["employee_id"])]
-            row["values"].setdefault(str(assignment["behaviour_id"]), {
+            row_values["BEHAVIOUR"][int(assignment["employee_id"])].setdefault(str(assignment["behaviour_id"]), {
                 "desired_level": assignment["desired_level"],
                 "self_assessment_level": None,
                 "manager_assessment_level": None,
                 "gap": None,
             })
-        for item_type, response_key in (("BEHAVIOUR", "success_behaviours"), ("SKILL", "functional_skills")):
-            matrices[response_key]["items"] = [
-                {"item_id": item_id, "name": name}
-                for item_id, name in sorted(item_names[item_type].items(), key=lambda item: item[1])
-            ]
-            matrices[response_key]["rows"] = sorted(
-                by_type[item_type].values(), key=lambda row: str(row["full_name"])
-            )
-        return matrices
+        return {
+            response_key: {
+                "items": [
+                    {"item_id": item_id, "name": name}
+                    for item_id, name in sorted(item_names[item_type].items(), key=lambda item: item[1])
+                ],
+                "rows": sorted(
+                    by_type[item_type].values(), key=lambda row: str(row["full_name"])
+                ),
+            }
+            for item_type, response_key in (("BEHAVIOUR", "success_behaviours"), ("SKILL", "functional_skills"))
+        }

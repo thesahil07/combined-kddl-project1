@@ -6,8 +6,7 @@ import {
   RoleDefinitionValues,
 } from "./roleDefinitionTemplate";
 import { ExecutiveReviewWorkspace } from "./executiveReview";
-
-const apiUrl = "http://127.0.0.1:8000/api/v1";
+import { apiUrl } from "./apiConfig";
 
 export type CurrentUser = {
   email: string;
