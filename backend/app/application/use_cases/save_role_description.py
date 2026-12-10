@@ -19,16 +19,32 @@ class SaveRoleDescriptionUseCase:
         current = self._descriptions.current_scoped(role_id, tenant_id)
         version = 1 if current is None else current.version + 1 if current.is_validated else current.version
         identifier = None if current is None or current.is_validated else current.role_description_id
-        accepted_ai_suggestion = bool(data.pop("accepted_ai_suggestion", False))
+        accepted_ai_suggestion = bool(data.get("accepted_ai_suggestion", False))
+        people_count_raw = data.get("people_count")
+        people_count = (
+            people_count_raw
+            if isinstance(people_count_raw, int) and not isinstance(people_count_raw, bool)
+            else None
+        )
+        equipment_raw = data.get("equipment_process_refs")
+        equipment_process_refs = str(equipment_raw) if equipment_raw is not None else None
         description = RoleDescription(
             identifier,
             role_id,
             version,
-            data.pop("people_count", None),
+            people_count,
+            role_definition=str(data.get("role_definition", "")),
+            key_responsibilities=str(data.get("key_responsibilities", "")),
+            kpis=str(data.get("kpis", "")),
+            education_certifications=str(data.get("education_certifications", "")),
+            minimum_relevant_experience=str(data.get("minimum_relevant_experience", "")),
+            knowledge_required=str(data.get("knowledge_required", "")),
+            skills_required=str(data.get("skills_required", "")),
+            attitudes_behaviours=str(data.get("attitudes_behaviours", "")),
+            equipment_process_refs=equipment_process_refs,
             ai_refined=accepted_ai_suggestion,
             validated_by_employee_id=None,
             validated_at=None,
-            **data,
         )
         saved = self._descriptions.save(description)
         self._roles.set_description_status(role_id, tenant_id, DescriptionStatus.DRAFT.value)

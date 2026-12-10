@@ -71,8 +71,11 @@ class SqlAlchemyEmailDeliveryConfigurationRepository:
 
     @staticmethod
     def _decrypt(value: str) -> str | None:
+        encryption_key = settings.email_config_encryption_key
+        if not encryption_key:
+            return None
         try:
-            cipher = Fernet(settings.email_config_encryption_key.encode())
+            cipher = Fernet(encryption_key.encode())
             return cipher.decrypt(value.encode()).decode()
         except (InvalidToken, ValueError):
             return None

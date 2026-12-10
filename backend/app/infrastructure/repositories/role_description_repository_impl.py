@@ -22,9 +22,10 @@ class SqlAlchemyRoleDescriptionRepository(RoleDescriptionRepository):
             model = RoleDescriptionModel(role_id=description.role_id, version=description.version, people_count=description.people_count, role_definition=description.role_definition, key_responsibilities=description.key_responsibilities, kpis=description.kpis, education_certifications=description.education_certifications, minimum_relevant_experience=description.minimum_relevant_experience, knowledge_required=description.knowledge_required, skills_required=description.skills_required, attitudes_behaviours=description.attitudes_behaviours, specifications_experience=_legacy_specifications_experience(description), equipment_process_refs=description.equipment_process_refs, ai_refined=description.ai_refined, validated_by_employee_id=description.validated_by_employee_id, validated_at=description.validated_at)
             self._session.add(model)
         else:
-            model = self._session.get(RoleDescriptionModel, description.role_description_id)
-            if model is None:
+            existing = self._session.get(RoleDescriptionModel, description.role_description_id)
+            if existing is None:
                 raise ValueError("description not found")
+            model = existing
             model.people_count, model.role_definition, model.key_responsibilities, model.kpis = description.people_count, description.role_definition, description.key_responsibilities, description.kpis
             model.education_certifications, model.minimum_relevant_experience = description.education_certifications, description.minimum_relevant_experience
             model.knowledge_required, model.skills_required, model.attitudes_behaviours = description.knowledge_required, description.skills_required, description.attitudes_behaviours

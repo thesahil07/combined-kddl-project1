@@ -25,6 +25,9 @@ class TokenService:
 
     def verify(self, token: str) -> dict[str, object]:
         try:
-            return jwt.decode(token, self._secret, algorithms=["HS256"], options={"require": ["exp", "sub"]})
+            claims: dict[str, object] = jwt.decode(
+                token, self._secret, algorithms=["HS256"], options={"require": ["exp", "sub"]}
+            )
+            return claims
         except jwt.PyJWTError as error:
             raise InvalidTokenError("invalid token") from error

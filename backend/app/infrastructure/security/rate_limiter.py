@@ -2,6 +2,7 @@
 
 from threading import Lock
 from time import monotonic
+from typing import cast
 
 from redis import Redis
 
@@ -11,7 +12,7 @@ class RedisRateLimiter:
         self._client, self._limit, self._window = client, limit, window_seconds
 
     def allow(self, key: str) -> bool:
-        count = self._client.incr(key)
+        count = cast(int, self._client.incr(key))
         if count == 1:
             self._client.expire(key, self._window)
         return count <= self._limit
